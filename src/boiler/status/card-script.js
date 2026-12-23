@@ -81,9 +81,10 @@ class HomieBoilerStatusCard extends HTMLElement {
         this._findBridgeSensor();
       }
 
-      // When dashboard is shown, refresh bridge once so Latest activity is current (e.g. if user toggled from elsewhere)
-      if (this._bridgeSensor && this._hass?.callService) {
-        if (this._bridgeRefreshWhenShownTimer) clearTimeout(this._bridgeRefreshWhenShownTimer);
+      // When dashboard is shown, refresh bridge once so Latest activity is current (e.g. if user toggled from elsewhere).
+      // Once per show: the timer below re-enters this setter, so re-arming it here would poll forever.
+      if (this._bridgeSensor && this._hass?.callService && !this._bridgeRefreshedWhenShown) {
+        this._bridgeRefreshedWhenShown = true;
         this._bridgeRefreshWhenShownTimer = setTimeout(() => {
           this._bridgeRefreshWhenShownTimer = null;
           if (this._hass) {
@@ -339,6 +340,7 @@ class HomieBoilerStatusCard extends HTMLElement {
       clearTimeout(this._bridgeRefreshWhenShownTimer);
       this._bridgeRefreshWhenShownTimer = null;
     }
+    this._bridgeRefreshedWhenShown = false;
     this._stopBridgePoll();
     
     if (this._unsubStateChanged) {

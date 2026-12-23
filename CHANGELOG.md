@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.4]
+
+### Boiler status
+
+- **Fixed:** the card called `homeassistant.update_entity` on the bridge sensor every 2 s for as long as it was on screen (the one-time refresh timer re-armed itself through the `hass` setter). It now refreshes once each time the card is shown.
+
 ## [1.1.3]
 
 ### Bundle
