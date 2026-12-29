@@ -1,11 +1,11 @@
 /**
  * Homie Scheduler Cards - All-in-one bundle
- * Last build: 2026-03-09T13:44:18.575Z
- * Version: 1.1.3
+ * Last build: 2026-12-23T13:55:20.931Z
+ * Version: 1.1.4
  */
 
 const SCHEDULER_SWITCH_ENTITY = 'switch.homie_scheduler_enabled';
-window.__HOMIE_SCHEDULER_CARDS_VERSION = '1.1.3';
+window.__HOMIE_SCHEDULER_CARDS_VERSION = '1.1.4';
 
 // Shared Components (auto-included from shared/)
 // Shared component: card-console-info/card-console-info.js
@@ -1845,9 +1845,10 @@ class HomieBoilerStatusCard extends HTMLElement {
         this._findBridgeSensor();
       }
 
-      // When dashboard is shown, refresh bridge once so Latest activity is current (e.g. if user toggled from elsewhere)
-      if (this._bridgeSensor && this._hass?.callService) {
-        if (this._bridgeRefreshWhenShownTimer) clearTimeout(this._bridgeRefreshWhenShownTimer);
+      // When dashboard is shown, refresh bridge once so Latest activity is current (e.g. if user toggled from elsewhere).
+      // Once per show: the timer below re-enters this setter, so re-arming it here would poll forever.
+      if (this._bridgeSensor && this._hass?.callService && !this._bridgeRefreshedWhenShown) {
+        this._bridgeRefreshedWhenShown = true;
         this._bridgeRefreshWhenShownTimer = setTimeout(() => {
           this._bridgeRefreshWhenShownTimer = null;
           if (this._hass) {
@@ -2103,6 +2104,7 @@ class HomieBoilerStatusCard extends HTMLElement {
       clearTimeout(this._bridgeRefreshWhenShownTimer);
       this._bridgeRefreshWhenShownTimer = null;
     }
+    this._bridgeRefreshedWhenShown = false;
     this._stopBridgePoll();
     
     if (this._unsubStateChanged) {

@@ -1,19 +1,20 @@
 /**
  * Scheduler Boiler Status Card
- * Last build: 2026-03-06T12:34:01.784Z
- * Version: 1.1.1
+ * Last build: 2026-12-23T13:55:20.857Z
+ * Version: 1.1.4
  */
 
 // Shared Components (auto-included from shared/)
 // Shared component: card-console-info/card-console-info.js
 /**
  * Shared console info for Homie Scheduler cards.
- * Logs branded card name. No version in resources to avoid cache sticking to old builds.
+ * Version comes from bundle (set at build time) so it matches the loaded script.
  */
 if (typeof window.logCardInfo === 'undefined') {
   window.logCardInfo = function (cardName) {
+    const v = typeof window.__HOMIE_SCHEDULER_CARDS_VERSION !== 'undefined' ? ' ' + window.__HOMIE_SCHEDULER_CARDS_VERSION : '';
     console.info(
-      '%c Homie Scheduler %c ' + cardName,
+      '%c Homie Scheduler' + v + ' %c ' + cardName,
       'color: white; background:rgb(94, 94, 243); font-weight: 700; padding 5px;',
       'color: rgb(94, 94, 243); background: white; font-weight: 700; padding 5px;'
     );
@@ -1019,9 +1020,10 @@ class HomieBoilerStatusCard extends HTMLElement {
         this._findBridgeSensor();
       }
 
-      // When dashboard is shown, refresh bridge once so Latest activity is current (e.g. if user toggled from elsewhere)
-      if (this._bridgeSensor && this._hass?.callService) {
-        if (this._bridgeRefreshWhenShownTimer) clearTimeout(this._bridgeRefreshWhenShownTimer);
+      // When dashboard is shown, refresh bridge once so Latest activity is current (e.g. if user toggled from elsewhere).
+      // Once per show: the timer below re-enters this setter, so re-arming it here would poll forever.
+      if (this._bridgeSensor && this._hass?.callService && !this._bridgeRefreshedWhenShown) {
+        this._bridgeRefreshedWhenShown = true;
         this._bridgeRefreshWhenShownTimer = setTimeout(() => {
           this._bridgeRefreshWhenShownTimer = null;
           if (this._hass) {
@@ -1277,6 +1279,7 @@ class HomieBoilerStatusCard extends HTMLElement {
       clearTimeout(this._bridgeRefreshWhenShownTimer);
       this._bridgeRefreshWhenShownTimer = null;
     }
+    this._bridgeRefreshedWhenShown = false;
     this._stopBridgePoll();
     
     if (this._unsubStateChanged) {
