@@ -32,7 +32,7 @@
 ### Climate slots
 
 - **Changing or switching off a slot affects only that slot.** Previously another slot at the same time and days (e.g. a second AC with another temperature) was changed too. A slot shared by several devices is still changed for all of them.
-- **Duration can be switched off, and a slot can be changed to Off.** Needs the integration version that accepts it (see Compatibility).
+- **Duration can be switched off, and a slot can be changed to Off.** Needs Homie Scheduler Integration 1.2.0 or newer.
 - **All modes are offered when adding a slot in a card with a single AC.** Previously only Off could be chosen.
 - A slot stays open while its duration, mode, temperature or title is changed.
 - The temperature in the add form is limited to what the AC supports.
@@ -48,7 +48,7 @@
 
 ### Compatibility
 
-- Switching off the duration of a climate slot needs a Homie Scheduler Integration newer than 1.1.0. Everything else also works with 1.1.0.
+- Switching off the duration of a climate slot needs Homie Scheduler Integration 1.2.0 or newer. Everything else also works with 1.1.0.
 - Checked with Home Assistant 2026.12.
 
 ## [1.1.4]
