@@ -180,7 +180,7 @@ const DurationSelectorMins = class DurationSelector {
         currentValue = raw;
         newInput.value = String(currentValue);
         newInput.setAttribute('value', newInput.value);
-        if (onChangeCallback) onChangeCallback(currentValue);
+        if (e.type === 'change' && onChangeCallback) onChangeCallback(currentValue);
       };
       const inputHandler = (e) => {
         const value = parseInt(e.target.value, 10);
@@ -384,7 +384,7 @@ const DurationSelectorHours = class DurationSelector {
         currentHours = Number.isNaN(val) ? minH : Math.max(minH, Math.min(maxH, val));
         newInput.value = String(currentHours);
         newInput.setAttribute('value', newInput.value);
-        if (onChangeCallback) onChangeCallback(currentHours);
+        if (e.type === 'change' && onChangeCallback) onChangeCallback(currentHours);
       };
       const inputHandler = (e) => {
         const value = parseFloat(e.target.value);

@@ -35,14 +35,12 @@ class HomieBoilerStatusCard extends HTMLElement {
     this._entryId = null;
     this._bridgeSensor = null;
     this._htmlTemplate = null;
-    this._unsubStateChanged = null;
-    this._turnOffTimer = null;  // Timer for scheduled turn-off
+    this._renderedHtml = null;  // Last rendered HTML, to leave the DOM alone when nothing changed
     this._updateInterval = null;  // Interval for updating countdown (every minute)
     this._countdownTimeout = null; // Timeout for next countdown update (1s or 60s)
     this._refreshTimeout = null;   // One-time refresh when bridge may be stale (e.g. after slot start)
     this._bridgePollTimer = null;  // Poll bridge when entity turns on (bridge updates async)
     this._bridgePollCount = 0;
-    this._bridgeStateOverride = null;  // Fresh bridge state from state_changed event (hass may be stale)
     this._registeredForLastRun = false;  // So integration tracks this entity for Latest activity (incl. external turn-on)
     this._bridgeRefreshWhenShownTimer = null;  // One-time refresh of bridge when dashboard is shown (catch toggle-from-elsewhere)
   }
@@ -73,7 +71,7 @@ class HomieBoilerStatusCard extends HTMLElement {
 
   set hass(hass) {
     try {
-      const wasInitialized = !!this._hass;
+      const wasOn = this._isEntityOn();
       this._hass = hass;
       
       // Find bridge sensor on first hass set
@@ -104,48 +102,9 @@ class HomieBoilerStatusCard extends HTMLElement {
         }).catch(() => {});
       }
       
-      // Subscribe to state_changed events for bridge sensor and entity
-      if (this._hass && this._hass.connection && !this._unsubStateChanged) {
-        try {
-          this._hass.connection.subscribeEvents(
-            (event) => {
-              const entityId = event?.data?.entity_id;
-              const watched = [this._bridgeSensor, this._config?.entity].filter(Boolean);
-              if (!entityId || !watched.includes(entityId)) return;
+      // The bridge learns the end of a run a moment after the start
+      if (!wasOn && this._isEntityOn()) this._startBridgePoll();
 
-              if (event.data) {
-                if (this._hass) {
-                  const newState = event.data.new_state;
-                  // Bridge update (e.g. Latest activity): use event payload and re-render so UI updates without refresh
-                  if (entityId === this._bridgeSensor && newState) {
-                    this._bridgeStateOverride = newState;
-                    this.hass = { ...this._hass };
-                    this.render().catch(() => {});
-                  }
-                  this._hass.callService('homeassistant', 'update_entity', {
-                    entity_id: entityId
-                  }).catch(() => {});
-                  if (entityId !== this._bridgeSensor) {
-                    this.hass = { ...this._hass };
-                    setTimeout(() => this.render().catch(() => {}), 50);
-                  }
-                  if (entityId === this._config?.entity || entityId === this._bridgeSensor) {
-                    this._startBridgePoll();
-                  }
-                }
-              }
-            },
-            'state_changed'
-          ).then((unsubscribeFn) => {
-            this._unsubStateChanged = unsubscribeFn;
-          }).catch((e) => {
-            if (typeof console !== 'undefined' && console.warn) console.warn('Homie Scheduler (boiler status): subscribeStateChanged failed', e);
-          });
-        } catch (e) {
-          if (typeof console !== 'undefined' && console.warn) console.warn('Homie Scheduler (boiler status): subscribeStateChanged setup failed', e);
-        }
-      }
-      
       // Re-render on state changes
       this.render().catch(err => {});
     } catch (err) {
@@ -178,76 +137,6 @@ class HomieBoilerStatusCard extends HTMLElement {
   }
 
   async connectedCallback() {
-    // Check if there's a pending timer in integration and restore it
-    if (this._config?.entity && this._entryId) {
-      try {
-        const bridgeState = this._getBridgeState();
-        const activeButtons = bridgeState?.attributes?.active_buttons || {};
-        const activeButton = activeButtons[this._config.entity];
-        
-        if (activeButton && activeButton.timer_end) {
-          const timerEndTime = parseInt(activeButton.timer_end);
-          const now = Date.now();
-          const remainingMs = timerEndTime - now;
-          
-          if (remainingMs > 0 && remainingMs < 24 * 60 * 60 * 1000) { // Less than 24 hours
-            // Clear any existing timer
-            if (this._turnOffTimer) {
-              clearTimeout(this._turnOffTimer);
-            }
-            
-            // Restore timer
-            this._turnOffTimer = setTimeout(async () => {
-              try {
-                if (this._hass && this._config && this._config.entity) {
-                  await this._hass.callService('switch', 'turn_off', {
-                    entity_id: this._config.entity
-                  });
-                  
-                  // Clear active button in integration
-                  if (this._entryId) {
-                    try {
-                      await this._callService('clear_active_button', {
-                        entity_id: this._config.entity
-                      });
-                    } catch (e) {
-                      // Ignore errors
-                    }
-                  }
-                  
-                  setTimeout(() => {
-                    if (this._hass && this._config && this._config.entity) {
-                      this._hass.callService('homeassistant', 'update_entity', {
-                        entity_id: this._config.entity
-                      }).catch(() => {});
-                      this.hass = { ...this._hass };
-                    }
-                  }, 100);
-                }
-              } catch (err) {
-                // Ignore errors
-              } finally {
-                this._turnOffTimer = null;
-              }
-            }, remainingMs);
-          } else if (remainingMs <= 0) {
-            // Timer already expired, clean up
-            if (this._entryId) {
-              try {
-                await this._callService('clear_active_button', {
-                  entity_id: this._config.entity
-                });
-              } catch (e) {
-                // Ignore errors
-              }
-            }
-          }
-        }
-      } catch (e) {
-        // Ignore errors
-      }
-    }
-    
     await this.render();
     this._scheduleCountdownUpdate();
   }
@@ -257,6 +146,7 @@ class HomieBoilerStatusCard extends HTMLElement {
       clearTimeout(this._countdownTimeout);
       this._countdownTimeout = null;
     }
+    if (!this.isConnected) return;
     const isOn = this._isEntityOn();
     const turnOffTime = this._getTurnOffTime();
     const nextRun = this._getNextRunTime();
@@ -317,12 +207,6 @@ class HomieBoilerStatusCard extends HTMLElement {
   }
 
   disconnectedCallback() {
-    // Clear turn-off timer if component is removed
-    if (this._turnOffTimer) {
-      clearTimeout(this._turnOffTimer);
-      this._turnOffTimer = null;
-    }
-    
     // Clear update interval and countdown timeout
     if (this._updateInterval) {
       clearInterval(this._updateInterval);
@@ -343,14 +227,6 @@ class HomieBoilerStatusCard extends HTMLElement {
     this._bridgeRefreshedWhenShown = false;
     this._stopBridgePoll();
     
-    if (this._unsubStateChanged) {
-      try {
-        this._unsubStateChanged();
-      } catch (e) {
-        if (typeof console !== 'undefined' && console.warn) console.warn('Homie Scheduler (boiler status): unsubscribe in disconnectedCallback failed', e);
-      }
-      this._unsubStateChanged = null;
-    }
   }
 
   _findBridgeSensor() {
@@ -411,8 +287,6 @@ class HomieBoilerStatusCard extends HTMLElement {
   _getBridgeState() {
     try {
       if (!this._bridgeSensor || !this._hass) return null;
-      // Prefer fresh state from state_changed event (hass.states may be stale)
-      if (this._bridgeStateOverride) return this._bridgeStateOverride;
       return this._hass.states?.[this._bridgeSensor] || null;
     } catch (err) {
       return null;
@@ -493,10 +367,7 @@ class HomieBoilerStatusCard extends HTMLElement {
     const candidates = [];
     for (const eid in this._hass.states) {
       if (!eid.startsWith('sensor.')) continue;
-      // Use fresh bridge state from state_changed when available (slot start updates bridge async)
-      const state = (eid === this._bridgeSensor && this._bridgeStateOverride)
-        ? this._bridgeStateOverride
-        : this._hass.states[eid];
+      const state = this._hass.states[eid];
       const attrs = state?.attributes || {};
       if (attrs.integration !== 'homie_scheduler' || !attrs.entry_id) continue;
       const entityIds = attrs.entity_ids || [];
@@ -834,16 +705,12 @@ class HomieBoilerStatusCard extends HTMLElement {
       const isOn = this._isEntityOn();
       
       if (isOn) {
-        if (this._turnOffTimer) {
-          clearTimeout(this._turnOffTimer);
-          this._turnOffTimer = null;
-        }
         if (this._entryId) {
           try {
             await this._callService('clear_active_button', { entity_id: this._config.entity });
           } catch (e) { /* ignore */ }
         }
-        await this._hass.callService('switch', 'turn_off', {
+        await this._hass.callService(this._config.entity.split('.')[0], 'turn_off', {
           entity_id: this._config.entity
         });
       } else {
@@ -853,7 +720,7 @@ class HomieBoilerStatusCard extends HTMLElement {
             await this._callService('clear_active_button', { entity_id: this._config.entity });
           } catch (e) { /* ignore */ }
         }
-        await this._hass.callService('switch', 'turn_on', {
+        await this._hass.callService(this._config.entity.split('.')[0], 'turn_on', {
           entity_id: this._config.entity
         });
       }
@@ -892,6 +759,7 @@ class HomieBoilerStatusCard extends HTMLElement {
 
   _showError(message) {
     if (!this.shadowRoot) return;
+    this._renderedHtml = null;
     this.shadowRoot.innerHTML = `
       <div style="padding: 16px; color: var(--error-color, #f44336);">
         ${message}
@@ -924,28 +792,28 @@ class HomieBoilerStatusCard extends HTMLElement {
       const entityStatus = this._isEntityOn() ? 'On' : 'Off';
 
       const htmlContent = template
-        .replace(/\{\{ICON_BUTTON_CLASS\}\}/g, iconButtonClass)
-        .replace(/\{\{TITLE\}\}/g, titleWithSpace)
-        .replace(/\{\{ENTITY_STATUS\}\}/g, entityStatus)
-        .replace(/\{\{SUBTITLE\}\}/g, this._escapeHtml(subtitle))
-        .replace(/\{\{MAX_TIME_HIDDEN_CLASS\}\}/g, maxTimeHiddenClass)
-        .replace(/\{\{MAX_WORKING_TIME\}\}/g, this._escapeHtml(maxWorkingTimeDisplay))
-        .replace(/\{\{LAST_RUN_HIDDEN_CLASS\}\}/g, lastRunHiddenClass)
-        .replace(/\{\{LAST_RUN_TEXT\}\}/g, this._escapeHtml(lastRunText));
+        .replace(/\{\{ICON_BUTTON_CLASS\}\}/g, () => iconButtonClass)
+        .replace(/\{\{TITLE\}\}/g, () => titleWithSpace)
+        .replace(/\{\{ENTITY_STATUS\}\}/g, () => entityStatus)
+        .replace(/\{\{SUBTITLE\}\}/g, () => this._escapeHtml(subtitle))
+        .replace(/\{\{MAX_TIME_HIDDEN_CLASS\}\}/g, () => maxTimeHiddenClass)
+        .replace(/\{\{MAX_WORKING_TIME\}\}/g, () => this._escapeHtml(maxWorkingTimeDisplay))
+        .replace(/\{\{LAST_RUN_HIDDEN_CLASS\}\}/g, () => lastRunHiddenClass)
+        .replace(/\{\{LAST_RUN_TEXT\}\}/g, () => this._escapeHtml(lastRunText));
       
       // Load MDI font only in dev mode
-      const isDevMode = window.location.protocol === 'file:' || 
-                       window.location.hostname === 'localhost' || 
-                       window.location.hostname === '127.0.0.1';
+      const isDevMode = window.location.protocol === 'file:';
       const fontLink = isDevMode ? 
         '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@mdi/font@latest/css/materialdesignicons.min.css">' : '';
       
       const styleLink = `<link rel="stylesheet" href="card-styles.css">`;
       
-      this.shadowRoot.innerHTML = `${fontLink}${styleLink}${htmlContent}`;
-      
-      // Attach event listeners
-      this._attachEventListeners();
+      // hass changes many times a second; replacing an unchanged card would swallow a click in progress
+      if (htmlContent !== this._renderedHtml) {
+        this.shadowRoot.innerHTML = `${fontLink}${styleLink}${htmlContent}`;
+        this._renderedHtml = htmlContent;
+        this._attachEventListeners();
+      }
       this._scheduleCountdownUpdate();
     } catch (err) {
       this._showError('Failed to render card: ' + (err.message || err));
@@ -965,10 +833,9 @@ if (typeof customElements !== 'undefined' && !customElements.get('homie-schedule
   customElements.define('homie-scheduler-boiler-status', HomieBoilerStatusCard);
   window.customCards = window.customCards || [];
   window.customCards.push({
-    type: 'custom:homie-scheduler-boiler-status',
+    type: 'homie-scheduler-boiler-status',
     name: 'Homie Scheduler Boiler Status',
     description: 'Boiler status and toggle',
-    icon: 'https://brands.home-assistant.io/custom_integrations/homie_scheduler/icon.png',
     preview: false
   });
   window.logCardInfo('boiler-status-card');

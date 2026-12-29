@@ -1,7 +1,7 @@
 /**
  * Scheduler Boiler Button Card
- * Last build: 2026-03-06T12:34:00.508Z
- * Version: 1.1.1
+ * Last build: 2026-12-29T15:14:50.032Z
+ * Version: 1.2.0
  */
 
 // Shared Components will be auto-included by build script
@@ -11,12 +11,13 @@
 // Shared component: card-console-info/card-console-info.js
 /**
  * Shared console info for Homie Scheduler cards.
- * Logs branded card name. No version in resources to avoid cache sticking to old builds.
+ * Version comes from bundle (set at build time) so it matches the loaded script.
  */
 if (typeof window.logCardInfo === 'undefined') {
   window.logCardInfo = function (cardName) {
+    const v = typeof window.__HOMIE_SCHEDULER_CARDS_VERSION !== 'undefined' ? ' ' + window.__HOMIE_SCHEDULER_CARDS_VERSION : '';
     console.info(
-      '%c Homie Scheduler %c ' + cardName,
+      '%c Homie Scheduler' + v + ' %c ' + cardName,
       'color: white; background:rgb(94, 94, 243); font-weight: 700; padding 5px;',
       'color: rgb(94, 94, 243); background: white; font-weight: 700; padding 5px;'
     );
@@ -96,8 +97,8 @@ if (typeof window !== 'undefined') {
  * Used by both boiler and climate schedule cards.
  */
 
-// Prevent duplicate class declaration when multiple cards are loaded
-if (typeof window.ScheduleHelper === 'undefined') {
+// Always replace: an older copy from a cached card file may lack methods this version needs
+{
   window.ScheduleHelper = class ScheduleHelper {
   /**
    * Escape string for safe use in HTML (prevents XSS when interpolating into innerHTML).
@@ -112,6 +113,35 @@ if (typeof window.ScheduleHelper === 'undefined') {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  /**
+   * Current time rounded to the nearest 5 minutes, as offered in the time selects.
+   * @returns {{hour: string, minute: string}} Two-digit hour and minute
+   */
+  static getRoundedCurrentTime() {
+    const step = 5 * 60 * 1000;
+    const rounded = new Date(Math.round(Date.now() / step) * step);
+    return {
+      hour: String(rounded.getHours()).padStart(2, '0'),
+      minute: String(rounded.getMinutes()).padStart(2, '0')
+    };
+  }
+
+  /**
+   * Select minutes; a value that is not a multiple of 5 (set by a service call) gets its own option.
+   * @param {HTMLSelectElement} select - Minutes select
+   * @param {string} minute - Two-digit minute
+   */
+  static setMinuteSelect(select, minute) {
+    if (!Array.from(select.options).some(o => o.value === minute)) {
+      const option = document.createElement('option');
+      option.value = minute;
+      option.textContent = minute;
+      option.setAttribute('selected', '');
+      select.insertBefore(option, Array.from(select.options).find(o => o.value > minute) || null);
+    }
+    select.value = minute;
   }
 
   /**
@@ -193,18 +223,19 @@ if (typeof window.ScheduleHelper === 'undefined') {
   }
 
   /**
-   * Create service objects for switch entities (boiler)
+   * Create service objects for on/off entities (boiler): switch, input_boolean, light, fan
    * @param {string} entity_id - Entity ID
-   * @returns {Object} Object with service_start and service_end for switches
+   * @returns {Object} Object with service_start and service_end for the entity's own domain
    */
   static createSwitchServices(entity_id) {
+    const domain = entity_id.split('.')[0];
     return {
       service_start: {
-        name: "switch.turn_on",
+        name: `${domain}.turn_on`,
         value: { entity_id: entity_id }
       },
       service_end: {
-        name: "switch.turn_off",
+        name: `${domain}.turn_off`,
         value: { entity_id: entity_id }
       }
     };
@@ -559,7 +590,7 @@ const DurationSelectorMins = class DurationSelector {
         currentValue = raw;
         newInput.value = String(currentValue);
         newInput.setAttribute('value', newInput.value);
-        if (onChangeCallback) onChangeCallback(currentValue);
+        if (e.type === 'change' && onChangeCallback) onChangeCallback(currentValue);
       };
       const inputHandler = (e) => {
         const value = parseInt(e.target.value, 10);
@@ -763,7 +794,7 @@ const DurationSelectorHours = class DurationSelector {
         currentHours = Number.isNaN(val) ? minH : Math.max(minH, Math.min(maxH, val));
         newInput.value = String(currentHours);
         newInput.setAttribute('value', newInput.value);
-        if (onChangeCallback) onChangeCallback(currentHours);
+        if (e.type === 'change' && onChangeCallback) onChangeCallback(currentHours);
       };
       const inputHandler = (e) => {
         const value = parseFloat(e.target.value);
@@ -802,8 +833,8 @@ window.DurationSelector = DurationSelectorMins;
  * Used by both boiler and climate schedule cards.
  */
 
-// Prevent duplicate class declaration when multiple cards are loaded
-if (typeof window.WeekdaySelector === 'undefined') {
+// Always replace: an older copy from a cached card file may lack methods this version needs
+{
   window.WeekdaySelector = class WeekdaySelector {
   /**
    * Get selected weekdays based on current mode
@@ -832,7 +863,7 @@ if (typeof window.WeekdaySelector === 'undefined') {
    */
   static formatWeekdays(weekdays) {
     const weekdayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    const sorted = weekdays.sort((a, b) => a - b);
+    const sorted = [...weekdays].sort((a, b) => a - b);
     
     if (sorted.length === 7) {
       return 'Everyday';
@@ -876,7 +907,7 @@ if (typeof window.WeekdaySelector === 'undefined') {
     const scope = container || shadowRoot;
     
     // Determine mode based on weekdays
-    const sorted = weekdays.sort((a, b) => a - b);
+    const sorted = [...weekdays].sort((a, b) => a - b);
     let mode = 'custom';
     if (sorted.length === 7) {
       mode = 'everyday';
@@ -992,12 +1023,10 @@ class HomieBoilerScheduleButtonCard extends HTMLElement {
     this._entryId = null;
     this._bridgeSensor = null;
     this._htmlTemplate = null;
-    this._unsubStateChanged = null;
-    this._turnOffTimer = null;  // Timer for scheduled turn-off
+    this._renderedHtml = null;  // Last rendered HTML, to leave the DOM alone when nothing changed
     this._buttonId = null;  // Unique ID for this button instance (entity + duration)
     this._updateInterval = null;  // Interval for updating time display
     this._countdownTimeout = null; // Timeout for next countdown update (1s or 60s)
-    this._weJustTurnedOn = false;  // True while we are handling our own turn_on (to ignore in state_changed)
   }
 
   async _loadTemplate() {
@@ -1011,6 +1040,7 @@ class HomieBoilerScheduleButtonCard extends HTMLElement {
   set hass(hass) {
     try {
       const wasInitialized = !!this._hass;
+      const oldEntityState = this._getEntityState()?.state;
       this._hass = hass;
       
       // Find bridge sensor on first hass set
@@ -1025,56 +1055,12 @@ class HomieBoilerScheduleButtonCard extends HTMLElement {
         return;
       }
       
-      // Subscribe to state_changed events for bridge sensor and entity
-      if (this._hass && this._hass.connection && !this._unsubStateChanged) {
-        try {
-          this._hass.connection.subscribeEvents(
-            (event) => {
-              const entityId = event?.data?.entity_id;
-              const watched = [this._bridgeSensor, this._config?.entity].filter(Boolean);
-              if (!entityId || !watched.includes(entityId)) return;
-
-              if (event.data) {
-                const newState = event.data.new_state;
-                const oldState = event.data.old_state;
-
-                // Handle entity turned off — clear active button marker
-                if (entityId === this._config?.entity && oldState?.state === 'on' && newState?.state === 'off') {
-                  if (this._config.entity && this._entryId) {
-                    setTimeout(async () => {
-                      try {
-                        await this._callService('clear_active_button', {
-                          entity_id: this._config.entity
-                        });
-                      } catch (e) {
-                        // Ignore errors
-                      }
-                    }, 0);
-                  }
-                }
-
-                // Rely on HA to update hass.states — request refresh and trigger re-render
-                if (this._hass) {
-                  this._hass.callService('homeassistant', 'update_entity', {
-                    entity_id: entityId
-                  }).catch(() => {});
-                  this.hass = { ...this._hass };
-                  setTimeout(() => this.render().catch(() => {}), 100);
-                }
-              }
-            },
-            'state_changed'
-          ).then((unsubscribeFn) => {
-            this._unsubStateChanged = unsubscribeFn;
-          }).catch((e) => {
-            if (typeof console !== 'undefined' && console.warn) console.warn('Homie Scheduler (boiler button): subscribeStateChanged failed', e);
-          });
-        } catch (e) {
-          if (typeof console !== 'undefined' && console.warn) console.warn('Homie Scheduler (boiler button): subscribeStateChanged setup failed', e);
-        }
+      // The run is over: tell the integration at once (its own check also covers closed dashboards)
+      if (oldEntityState === 'on' && this._getEntityState()?.state === 'off' &&
+          this._getBridgeState()?.attributes?.active_buttons?.[this._config?.entity]) {
+        this._clearActive();
       }
-      
-      // Re-render on state changes
+
       this.render().catch(err => {});
     } catch (err) {
       if (typeof console !== 'undefined' && console.warn) console.warn('Homie Scheduler (boiler button): hass setter failed', err);
@@ -1123,22 +1109,6 @@ class HomieBoilerScheduleButtonCard extends HTMLElement {
   }
 
   async connectedCallback() {
-    // Restore timer if this button was active before page reload
-    if (this._buttonId && this._config?.entity && this._entryId) {
-      try {
-        const activeButton = this._getBridgeState()?.attributes?.active_buttons?.[this._config.entity];
-        if (activeButton?.button_id === this._buttonId) {
-          const remainingMs = parseInt(activeButton.timer_end) - Date.now();
-          if (remainingMs > 0 && remainingMs < 24 * 60 * 60 * 1000) {
-            this._startTurnOffTimer(remainingMs);
-          } else {
-            this._clearActive();
-          }
-        }
-      } catch (e) {
-        if (typeof console !== 'undefined' && console.warn) console.warn('Homie Scheduler (boiler button): refresh failed', e);
-      }
-    }
     await this.render();
     this._scheduleCountdownUpdate();
   }
@@ -1149,7 +1119,7 @@ class HomieBoilerScheduleButtonCard extends HTMLElement {
       this._countdownTimeout = null;
     }
     const target = this._getTurnOffTime();
-    if (!target) return;
+    if (!target || !this.isConnected) return;
     const diffMs = target.getTime() - Date.now();
     if (diffMs <= 0) return;
     const intervalMs = diffMs < 60 * 1000 ? 1000 : 60000;
@@ -1160,12 +1130,6 @@ class HomieBoilerScheduleButtonCard extends HTMLElement {
   }
 
   disconnectedCallback() {
-    // Clear turn-off timer if component is removed
-    if (this._turnOffTimer) {
-      clearTimeout(this._turnOffTimer);
-      this._turnOffTimer = null;
-    }
-    
     // Clear update interval and countdown timeout
     if (this._updateInterval) {
       clearInterval(this._updateInterval);
@@ -1176,14 +1140,6 @@ class HomieBoilerScheduleButtonCard extends HTMLElement {
       this._countdownTimeout = null;
     }
     
-    if (this._unsubStateChanged) {
-      try {
-        this._unsubStateChanged();
-      } catch (e) {
-        if (typeof console !== 'undefined' && console.warn) console.warn('Homie Scheduler (boiler button): unsubscribe in disconnectedCallback failed', e);
-      }
-      this._unsubStateChanged = null;
-    }
   }
 
   _findBridgeSensor() {
@@ -1315,94 +1271,20 @@ class HomieBoilerScheduleButtonCard extends HTMLElement {
     this._callService('clear_active_button', { entity_id: this._config.entity }).catch(() => {});
   }
 
-  /** Stop and clear local turn-off timer. */
-  _clearTimer() {
-    if (this._turnOffTimer) { clearTimeout(this._turnOffTimer); this._turnOffTimer = null; }
+  /** Switch the entity with a service of its own domain (switch, input_boolean, light, fan). */
+  _switchEntity(on) {
+    const entityId = this._config.entity;
+    return this._hass.callService(entityId.split('.')[0], on ? 'turn_on' : 'turn_off', { entity_id: entityId });
   }
 
-  /**
-   * Start turn-off timer for durationMs. When it fires: if inside active slot → only clear active_button;
-   * otherwise turn_off + clear_active_button.
-   */
-  _startTurnOffTimer(durationMs) {
-    this._clearTimer();
-    this._turnOffTimer = setTimeout(async () => {
-      try {
-        if (!this._hass || !this._config?.entity) return;
-        if (this._isInsideActiveSlot()) {
-          this._clearActive();
-        } else {
-          await this._hass.callService('switch', 'turn_off', { entity_id: this._config.entity });
-          this._clearActive();
-          setTimeout(() => this._refreshEntityState(), 100);
-        }
-      } catch (err) {
-        if (typeof console !== 'undefined' && console.warn) console.warn('Homie Scheduler (boiler button): turn off failed', err);
-      } finally {
-        this._turnOffTimer = null;
-        this.render().catch(() => {});
-      }
-    }, durationMs);
-  }
-
-  /**
-   * Register active_button in integration and start local timer.
-   */
-  async _activateButton(durationMinutes) {
-    const durationMs = durationMinutes * 60 * 1000;
-    const timerEnd = Date.now() + durationMs;
-    if (this._buttonId && this._entryId) {
-      await this._callService('set_active_button', {
-        entity_id: this._config.entity,
-        button_id: this._buttonId,
-        timer_end: timerEnd,
-        duration: durationMinutes
-      }).catch(() => {});
-    }
-    this._startTurnOffTimer(durationMs);
-  }
-
-  /** Check if entity is currently inside an active schedule slot (overlapping with button run). */
-  _isInsideActiveSlot() {
-    try {
-      const bridgeState = this._getBridgeState();
-      if (!bridgeState) return false;
-      const entityId = this._config?.entity;
-      if (!entityId) return false;
-
-      const items = bridgeState.attributes?.items || [];
-      const now = new Date();
-      const jsDay = now.getDay();
-      const intWeekday = jsDay === 0 ? 6 : jsDay - 1;
-
-      for (const item of items) {
-        if (!item || item.entity_id !== entityId || !item.enabled) continue;
-        const timeStr = item.time;
-        const duration = parseInt(item.duration, 10) || 30;
-        const weekdays = item.weekdays || [];
-        if (!timeStr || !weekdays.length) continue;
-
-        const m = timeStr.match(/^([0-1][0-9]|2[0-3]):([0-5][0-9])$/);
-        if (!m) continue;
-        const hour = parseInt(m[1], 10);
-        const min = parseInt(m[2], 10);
-
-        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, min, 0, 0);
-        const end = new Date(start.getTime() + duration * 60 * 1000);
-        if (weekdays.includes(intWeekday) && start <= now && now < end) return true;
-
-        const startYesterday = new Date(start);
-        startYesterday.setDate(startYesterday.getDate() - 1);
-        const endYesterday = new Date(startYesterday.getTime() + duration * 60 * 1000);
-        const yesterday = new Date(now);
-        yesterday.setDate(yesterday.getDate() - 1);
-        const yesterdayIntWeekday = yesterday.getDay() === 0 ? 6 : yesterday.getDay() - 1;
-        if (weekdays.includes(yesterdayIntWeekday) && startYesterday <= now && now < endYesterday) return true;
-      }
-      return false;
-    } catch (err) {
-      return false;
-    }
+  /** Give the end of the run to the integration, which switches the entity off. */
+  _activateButton(durationMinutes) {
+    return this._callService('set_active_button', {
+      entity_id: this._config.entity,
+      button_id: this._buttonId,
+      timer_end: Date.now() + durationMinutes * 60 * 1000,
+      duration: durationMinutes
+    });
   }
 
   _formatDuration(minutes) {
@@ -1573,8 +1455,7 @@ class HomieBoilerScheduleButtonCard extends HTMLElement {
     if (!this._entryId) {
       this._findBridgeSensor();
       if (!this._entryId) {
-        console.warn('Homie Scheduler (boiler button): bridge sensor not found. Check integration is installed and sensor "Scheduler Info" exists.');
-        return Promise.resolve();
+        throw new Error('Bridge sensor not found. Check integration is installed and sensor "Scheduler Info" exists.');
       }
     }
     
@@ -1599,29 +1480,27 @@ class HomieBoilerScheduleButtonCard extends HTMLElement {
     try {
       if (isOn && isThisButtonActive) {
         // This button is active → turn off
-        this._clearTimer();
         this._clearActive();
-        await this._hass.callService('switch', 'turn_off', { entity_id: this._config.entity });
+        await this._switchEntity(false);
         setTimeout(() => this._refreshEntityState(), 100);
         return;
       }
 
       if (isOn && !isThisButtonActive) {
         // Another button/source is active → turn off first, then re-activate with our duration
-        await this._hass.callService('switch', 'turn_off', { entity_id: this._config.entity });
+        await this._switchEntity(false);
         await new Promise(resolve => setTimeout(resolve, 500));
       }
 
-      // Turn on
-      if (this._config?.mode === 'recirculation') {
-        this._weJustTurnedOn = true;
-        setTimeout(() => { this._weJustTurnedOn = false; }, 500);
+      // Register the end first: if the connection drops in between, the device stays off instead of on
+      await this._activateButton(this._getCappedDuration());
+      try {
+        await this._switchEntity(true);
+      } catch (err) {
+        this._clearActive();
+        throw err;
       }
-      await this._hass.callService('switch', 'turn_on', { entity_id: this._config.entity });
       setTimeout(() => this._refreshEntityState(), 100);
-
-      const durationMinutes = this._getCappedDuration();
-      await this._activateButton(durationMinutes);
 
       setTimeout(() => this.render().catch(() => {}), 150);
     } catch (err) {
@@ -1654,6 +1533,7 @@ class HomieBoilerScheduleButtonCard extends HTMLElement {
 
   _showError(message) {
     if (!this.shadowRoot) return;
+    this._renderedHtml = null;
     this.shadowRoot.innerHTML = `
       <div style="padding: 16px; color: var(--error-color, #f44336);">
         ${message}
@@ -1706,7 +1586,7 @@ class HomieBoilerScheduleButtonCard extends HTMLElement {
       }
       
       // Build content for normal button
-      const durationParts = this._formatDuration(this._config.duration);
+      const durationParts = this._formatDuration(this._getCappedDuration());
       let labelText = 'Run for';
       let durationNumber = durationParts.number;
       let durationUnit = durationParts.unit;
@@ -1773,9 +1653,12 @@ class HomieBoilerScheduleButtonCard extends HTMLElement {
       
       const styleContent = `/**\n * Shared styles for slot-form-fields.html (Add Slot popup + Edit Slot).\n * Uses :host CSS variables from the card (--_accent, --_text, etc.).\n */\n\n.popup-field { margin-bottom: 20px; }\n.popup-field:last-child { margin-bottom: 0; }\n\n/* Shared form (add popup + edit slot) - one structure, same styles */\n.slot-form .slot-form-field { margin-bottom: 20px; }\n.slot-form .slot-form-field:last-child { margin-bottom: 0; }\n.slot-form .slot-form-label {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 14px;\n  font-weight: 500;\n  color: var(--_text);\n  margin-bottom: 8px;\n}\n.slot-form .slot-form-label ha-icon { --mdc-icon-size: 22px; color: var(--_accent); }\n\n/* Mode, Fan, Temp in one row */\n.slot-form-row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 12px 16px;\n  align-items: flex-end;\n  margin-bottom: 20px;\n}\n.slot-form-row .slot-form-field {\n  flex: 1;\n  min-width: 0;\n  margin-bottom: 0;\n}\n.slot-form-row-mode-fan-temp .slot-form-field-mode,\n.slot-form-row-mode-fan-temp .slot-form-field-fan,\n.slot-form-row-mode-fan-temp .slot-form-field-temp {\n  flex: 1 1 0;\n  min-width: 0;\n}\n/* stretch selects and inputs to full column width */\n.slot-form-row-mode-fan-temp .slot-form-field select,\n.slot-form-row-mode-fan-temp .slot-form-field input[type="number"] {\n  width: 100%;\n  box-sizing: border-box;\n  display: block;\n}\n\n.slot-form-field-mode .slot-form-mode-select { width: 100%; box-sizing: border-box; }\n.slot-form-mode-warning {\n  margin-top: 8px;\n  font-size: 12px;\n  color: var(--_error-color);\n  line-height: 1.4;\n}\n.slot-form-mode-warning:empty { display: none; }\n\n.slot-form-entities-wrap { position: relative; }\n.slot-form-entities-trigger {\n  margin-top: 8px;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-height: 40px;\n  padding: 6px 12px;\n  border-radius: var(--_radius-medium);\n  border: 1px solid var(--_divider);\n  background: var(--_bg-select);\n  cursor: pointer;\n  transition: border-color 0.2s, box-shadow 0.2s;\n}\n.slot-form-entities-trigger:hover,\n.slot-form-entities-trigger.open {\n  border-color: var(--_accent);\n  box-shadow: var(--_focus-ring);\n}\n.slot-form-entities-chips {\n  flex: 1;\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  align-items: center;\n  min-height: 24px;\n}\n.popup-entity-chip {\n  display: inline-flex;\n  align-items: center;\n  padding: 2px 8px;\n  border-radius: var(--_radius-small);\n  background: var(--_secondary-bg);\n  border: 1px solid var(--_divider);\n  font-size: 12px;\n  color: var(--_text);\n  white-space: nowrap;\n}\n.slot-form-entities-caret {\n  --mdc-icon-size: 20px;\n  color: var(--_text-secondary);\n  flex-shrink: 0;\n  transition: transform 0.2s;\n}\n.slot-form-entities-trigger.open .slot-form-entities-caret {\n  transform: rotate(180deg);\n}\n.slot-form-entities-dropdown {\n  display: none;\n  position: absolute;\n  left: 0;\n  right: 0;\n  top: 100%;\n  margin-top: 4px;\n  z-index: 10;\n  flex-direction: column;\n  border-radius: var(--_radius-medium);\n  border: 1px solid var(--_divider);\n  background: var(--_popup-bg);\n  box-shadow: var(--_popup-box-shadow);\n  max-height: 220px;\n  overflow: hidden;\n}\n.slot-form-entities-dropdown.open {\n  display: flex;\n}\n.slot-form-entities-select-all-row {\n  border-bottom: 1px solid var(--_divider);\n  flex-shrink: 0;\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 10px 16px;\n  cursor: pointer;\n  min-height: 44px;\n  box-sizing: border-box;\n}\n.slot-form-entity-row:hover {\n  background: var(--_secondary-bg);\n}\n.entities-selector-row.entities-selector-row-unsupported {\n  opacity: 0.5;\n  pointer-events: none;\n}\n.entities-selector-row.entities-selector-row-unsupported .entities-selector-entity-name::after {\n  content: ' (not supported for this mode)';\n  font-size: 11px;\n  color: var(--_text-secondary);\n  font-weight: 400;\n}\n.slot-form-entities-dropdown .entities-selector-list {\n  overflow-y: auto;\n  overflow-x: hidden;\n  display: flex;\n  flex-direction: column;\n  flex: 1;\n  min-height: 0;\n}\n.slot-form-entities-dropdown .entities-selector-row {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  padding: 10px 16px;\n  cursor: pointer;\n  border-bottom: 1px solid var(--_divider);\n  transition: background 0.2s;\n  min-height: 44px;\n  box-sizing: border-box;\n}\n.popup-entities-dropdown .entities-selector-row:last-child {\n  border-bottom: none;\n}\n.popup-entities-dropdown .entities-selector-row:hover {\n  background: var(--_secondary-bg);\n}\n.popup-entities-dropdown .entities-selector-row.hidden {\n  display: none;\n}\n.popup-entities-dropdown .entities-selector-row-unsupported {\n  opacity: 0.5;\n  pointer-events: none;\n}\n.popup-entities-dropdown .entities-selector-row-unsupported .entities-selector-entity-name::after {\n  content: ' (not supported for this mode)';\n  font-size: 11px;\n  color: var(--_text-secondary);\n  font-weight: 400;\n}\n.popup-entity-row input[type="checkbox"] {\n  width: 18px;\n  height: 18px;\n  margin: 0;\n  cursor: pointer;\n  accent-color: var(--_accent);\n  flex-shrink: 0;\n}\n.popup-entity-row ha-icon {\n  --mdc-icon-size: 22px;\n  color: var(--_text-secondary);\n  flex-shrink: 0;\n}\n.popup-entity-name {\n  flex: 1;\n  font-size: 14px;\n  font-weight: 500;\n  color: var(--_text);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.popup-entities-list label {\n  cursor: pointer;\n}\n.popup-field label {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  margin-bottom: 8px;\n  font-size: 14px;\n  font-weight: 500;\n  color: var(--_text);\n}\n.popup-field label ha-icon { --mdc-icon-size: 24px; color: var(--_accent); }\n\n/* HA-style row: label left, control (e.g. ha-switch) right */\n.popup-field-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  padding: 8px 0;\n  gap: 16px;\n  cursor: pointer;\n}\n.popup-field-row-label {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 14px;\n  font-weight: 500;\n  color: var(--_text);\n  cursor: pointer;\n  margin: 0;\n  flex: 1;\n}\n.popup-field-row-label ha-icon {\n  --mdc-icon-size: 24px;\n  color: var(--_accent);\n}\n.popup-duration-row ha-switch,\n.slot-form-duration-enabled {\n  flex-shrink: 0;\n}\n.slot-form-duration-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  padding: 8px 0;\n  gap: 16px;\n  cursor: pointer;\n}\n.slot-form-field-row-label {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 14px;\n  font-weight: 500;\n  color: var(--_text);\n  cursor: pointer;\n  margin: 0;\n  flex: 1;\n}\n.slot-form-field-row-label ha-icon {\n  --mdc-icon-size: 24px;\n  color: var(--_accent);\n}\n/* Slot edit: same vertical layout as add (label on new line, then control) */\n.slot-expandable .slot-form .slot-form-field {\n  display: block;\n  font-size: 14px;\n}\n.slot-expandable .slot-form-title-input {\n  width: 100%;\n  box-sizing: border-box;\n}\n\n/**\n * Boiler Schedule Button Card - Simplified Styles\n * \n * Simple HA-style button\n */\n\n:host {\n  display: block;\n  margin: 0 !important;\n  \n  /* Button design tokens - паттерн как в Mushroom cards */\n  /* Кнопка = карточка, поэтому использует фон и тени карточки */\n  --_bg: var(--ha-card-background, var(--card-background-color, #1c1c1c));\n  --_radius: var(--ha-card-border-radius, 12px);\n  --_shadow: var(--ha-card-box-shadow, none);\n  --_backdrop-filter: var(--ha-card-backdrop-filter, none);\n  --_border-color: var(--divider-color, rgba(255, 255, 255, 0.12));\n  \n  --_text: var(--primary-text-color, #fff);\n  --_text-secondary: var(--secondary-text-color, rgba(255,255,255,0.7));\n  \n  --_accent: var(--homie-button-accent, var(--primary-color, #03a9f4));\n  --_disabled-opacity: 0.5;\n  \n  /* Inactive = обычный фон карточки, Active = акцентный цвет */\n  /* С возможностью переопределения через --homie-button-* переменные */\n  --_button-bg-inactive: var(--homie-button-bg-inactive, var(--_bg));\n  --_button-bg-active: var(--homie-button-bg-active, var(--_accent));\n  --_button-bg-disabled: var(--homie-button-bg-disabled, var(--_bg));\n  \n  /* Текст на inactive кнопке = акцентный цвет (primary-color, обычно синий) */\n  --_button-text-inactive: var(--homie-button-text-inactive, var(--primary-color, #03a9f4));\n  --_button-text-active: var(--homie-button-text-active, var(--text-primary-color, #fff));\n  --_button-text-disabled: var(--homie-button-text-disabled, var(--disabled-text-color, rgba(255,255,255,0.5)));\n  \n  --_button-radius: var(--homie-button-radius, var(--_radius));\n  --_button-shadow: var(--homie-button-shadow, var(--_shadow));\n  --_button-shadow-active: var(--homie-button-shadow-active, var(--_shadow));\n  --_button-backdrop-filter: var(--homie-button-backdrop-filter, var(--_backdrop-filter));\n  --_button-border-color: var(--homie-button-border-color, var(--_border-color));\n}\n\n.schedule-button {\n  width: 100%;\n  height: 100%;\n  padding: 12px 16px;\n  border-radius: var(--_button-radius);\n  background: var(--_button-bg-inactive);\n  border: 1px solid var(--_button-border-color);\n  color: var(--_button-text-inactive);\n  box-shadow: var(--_button-shadow);\n  -webkit-backdrop-filter: var(--_button-backdrop-filter);\n  backdrop-filter: var(--_button-backdrop-filter);\n  cursor: pointer;\n  font-size: 14px;\n  font-weight: 500;\n  text-align: center;\n  transition: all 0.2s ease-in-out;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n}\n\n.hidden {\n  display: none !important;\n}\n\n.button-label {\n  font-size: 12px;\n  font-weight: 400;\n  opacity: 0.9;\n  text-transform: uppercase;\n  letter-spacing: 0.5px;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n}\n\n.label-icon {\n  width: 14px;\n  height: 14px;\n  opacity: 0.9;\n  flex-shrink: 0;  /* Prevent icon from shrinking */\n  margin-right: 4px;  /* Additional spacing */\n}\n\n.button-duration {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  line-height: 1.2;\n}\n\n.duration-number {\n  font-size: 40px;\n  font-weight: 600;\n}\n\n.duration-unit {\n  font-size: 18px;\n  font-weight: 600;\n  opacity: 0.9;\n}\n\n.schedule-button.active {\n  background: var(--_button-bg-active);\n  color: var(--_button-text-active);\n  box-shadow: var(--_button-shadow-active);\n}\n\n.schedule-button.disabled {\n  opacity: 0.5;\n  cursor: not-allowed;\n  pointer-events: none;\n  background: var(--_button-bg-disabled);\n  color: var(--_button-text-disabled);\n  box-shadow: none;\n}\n\n/* Active button that is also disabled - keep active color but make it non-clickable */\n.schedule-button.active.disabled {\n  background: var(--_button-bg-active);\n  color: var(--_button-text-active);\n  opacity: 1;  /* Keep full opacity for active button */\n  cursor: not-allowed;\n  pointer-events: none;\n  box-shadow: var(--_button-shadow-active);\n}\n\n/* Recirculation mode styles */\n.schedule-button.recirculation {\n  flex-direction: column;\n  gap: 8px;\n  padding: 16px;\n}\n\n.recirculation-icon {\n  opacity: 1 !important; /* Override parent opacity */\n  color: inherit; /* Inherit text color from button */\n  --mdc-icon-size: 50px;\n  transition: transform 0.3s ease, opacity 0.2s ease;\n  display: block;\n}\n\n\n/* Hover effect for icon - removed for recirculation */\n\n/* Active state for icon */\n.schedule-button.recirculation.active .recirculation-icon {\n  opacity: 1 !important;\n  animation: pulse 2s ease-in-out infinite;\n}\n\n@keyframes pulse {\n  0%, 100% {\n    opacity: 1;\n  }\n  50% {\n    opacity: 0.8;\n  }\n}\n\n.recirculation-label-top,\n.recirculation-label-bottom {\n  font-size: 12px;\n  font-weight: 300; /* Thin text */\n  text-transform: uppercase;\n  letter-spacing: 0.3px;\n  opacity: 0.9;\n  line-height: 1.2;\n}\n\n.recirculation-label-top {\n  margin-bottom: 4px;\n}\n\n.recirculation-label-bottom {\n  margin-top: 4px;\n}\n\n/* ============================================\n * Кастомизация через CSS переменные\n * ============================================\n * \n * Можно переопределить в themes.yaml или через card-mod:\n * \n * homie-scheduler-boiler-button {\n *   --homie-button-bg-inactive: #2c2c2c;\n *   --homie-button-bg-active: #4caf50;\n *   --homie-button-bg-disabled: #1a1a1a;\n *   \n *   --homie-button-text-inactive: #ffffff;\n *   --homie-button-text-active: #ffffff;\n *   --homie-button-text-disabled: rgba(255,255,255,0.3);\n * \n *   --homie-button-backdrop-filter: var(--ha-card-backdrop-filter, none);\n *   --homie-button-border-color: var(--divider-color, rgba(255, 255, 255, 0.12));\n *   \n *   --homie-button-radius: 16px;\n *   --homie-button-shadow: 0 2px 4px rgba(0,0,0,0.1);\n *   --homie-button-shadow-active: 0 4px 12px rgba(76,175,80,0.4);\n * }\n */\n`;
       
-      this.shadowRoot.innerHTML = `<style>${styleContent}</style>${html}`;
-      
-      this._attachEventListeners();
+      // hass changes many times a second; replacing an unchanged button would swallow a click in progress
+      if (html !== this._renderedHtml) {
+        this.shadowRoot.innerHTML = `<style>${styleContent}</style>${html}`;
+        this._renderedHtml = html;
+        this._attachEventListeners();
+      }
       this._scheduleCountdownUpdate();
     } catch (err) {
       this._showError('Failed to render card: ' + (err.message || err));
@@ -1788,10 +1671,9 @@ if (typeof customElements !== 'undefined' && !customElements.get('homie-schedule
   customElements.define('homie-scheduler-boiler-button', HomieBoilerScheduleButtonCard);
   window.customCards = window.customCards || [];
   window.customCards.push({
-    type: 'custom:homie-scheduler-boiler-button',
+    type: 'homie-scheduler-boiler-button',
     name: 'Homie Scheduler Button',
     description: 'Quick schedule button',
-    icon: 'https://brands.home-assistant.io/custom_integrations/homie_scheduler/icon.png',
     preview: false
   });
   window.logCardInfo('boiler-button-card');
