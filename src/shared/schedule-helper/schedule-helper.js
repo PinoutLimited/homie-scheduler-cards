@@ -24,6 +24,35 @@ if (typeof window.ScheduleHelper === 'undefined') {
   }
 
   /**
+   * Current time rounded to the nearest 5 minutes, as offered in the time selects.
+   * @returns {{hour: string, minute: string}} Two-digit hour and minute
+   */
+  static getRoundedCurrentTime() {
+    const step = 5 * 60 * 1000;
+    const rounded = new Date(Math.round(Date.now() / step) * step);
+    return {
+      hour: String(rounded.getHours()).padStart(2, '0'),
+      minute: String(rounded.getMinutes()).padStart(2, '0')
+    };
+  }
+
+  /**
+   * Select minutes; a value that is not a multiple of 5 (set by a service call) gets its own option.
+   * @param {HTMLSelectElement} select - Minutes select
+   * @param {string} minute - Two-digit minute
+   */
+  static setMinuteSelect(select, minute) {
+    if (!Array.from(select.options).some(o => o.value === minute)) {
+      const option = document.createElement('option');
+      option.value = minute;
+      option.textContent = minute;
+      option.setAttribute('selected', '');
+      select.insertBefore(option, Array.from(select.options).find(o => o.value > minute) || null);
+    }
+    select.value = minute;
+  }
+
+  /**
    * Convert duration in hours to minutes (for climate card; API uses minutes).
    * @param {number|null|string} hours - Duration in hours
    * @returns {number|null} Minutes or null if invalid
@@ -102,18 +131,19 @@ if (typeof window.ScheduleHelper === 'undefined') {
   }
 
   /**
-   * Create service objects for switch entities (boiler)
+   * Create service objects for on/off entities (boiler): switch, input_boolean, light, fan
    * @param {string} entity_id - Entity ID
-   * @returns {Object} Object with service_start and service_end for switches
+   * @returns {Object} Object with service_start and service_end for the entity's own domain
    */
   static createSwitchServices(entity_id) {
+    const domain = entity_id.split('.')[0];
     return {
       service_start: {
-        name: "switch.turn_on",
+        name: `${domain}.turn_on`,
         value: { entity_id: entity_id }
       },
       service_end: {
-        name: "switch.turn_off",
+        name: `${domain}.turn_off`,
         value: { entity_id: entity_id }
       }
     };

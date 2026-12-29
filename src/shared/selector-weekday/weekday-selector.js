@@ -35,7 +35,7 @@ if (typeof window.WeekdaySelector === 'undefined') {
    */
   static formatWeekdays(weekdays) {
     const weekdayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    const sorted = weekdays.sort((a, b) => a - b);
+    const sorted = [...weekdays].sort((a, b) => a - b);
     
     if (sorted.length === 7) {
       return 'Everyday';
@@ -79,7 +79,7 @@ if (typeof window.WeekdaySelector === 'undefined') {
     const scope = container || shadowRoot;
     
     // Determine mode based on weekdays
-    const sorted = weekdays.sort((a, b) => a - b);
+    const sorted = [...weekdays].sort((a, b) => a - b);
     let mode = 'custom';
     if (sorted.length === 7) {
       mode = 'everyday';

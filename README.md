@@ -139,7 +139,7 @@ Works same as normal, but has different appearance.
 type: custom:homie-scheduler-boiler-button
 entity: switch.boiler
 mode: recirculation
-# Duration defaults to 30 minutes, but can be overridden:
+# Duration defaults to 1 minute, but can be overridden:
 # duration: 45  # Optional: custom duration in minutes
 ```
 
@@ -189,6 +189,14 @@ node build-bundle.js
 ```
 
 Output goes to `dist/`. The last step builds **homie-scheduler-cards.js** as a single bundle of all cards (for one-file install). `homie-custom-styles.css` is copied to `dist/` on each card build.
+
+Tests run the built bundle in a simulated browser, so build first:
+
+```bash
+npm install
+npm run build
+npm test
+```
 
 
 ## License

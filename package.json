@@ -1,0 +1,11 @@
+{
+  "name": "homie-scheduler-cards",
+  "private": true,
+  "scripts": {
+    "build": "for c in boiler/button boiler/slots boiler/status climate/slots; do (cd src/$c && bash build.sh) || exit 1; done && node build-bundle.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0"
+  }
+}

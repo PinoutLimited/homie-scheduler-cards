@@ -52,7 +52,8 @@ function stripCardToBody(content) {
       if (classIdx > sharedStart) c = c.slice(0, sharedStart).trimEnd() + '\n\n' + c.slice(classIdx);
     }
   }
-  return c.trim();
+  // Own scope for each card: cards may use the same names (climate's DurationSelector is in hours, boiler's in minutes)
+  return `{\n${c.trim()}\n}`;
 }
 
 const cardBodies = [];
