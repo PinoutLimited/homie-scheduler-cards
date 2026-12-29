@@ -1,11 +1,11 @@
 /**
  * Homie Scheduler Cards - All-in-one bundle
- * Last build: 2026-12-29T10:48:38.517Z
- * Version: 1.1.5
+ * Last build: 2026-12-29T12:34:51.496Z
+ * Version: 1.2.0
  */
 
 const SCHEDULER_SWITCH_ENTITY = 'switch.homie_scheduler_enabled';
-window.__HOMIE_SCHEDULER_CARDS_VERSION = '1.1.5';
+window.__HOMIE_SCHEDULER_CARDS_VERSION = '1.2.0';
 
 // Shared Components (auto-included from shared/)
 // Shared component: card-console-info/card-console-info.js

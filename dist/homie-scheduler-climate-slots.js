@@ -1,7 +1,7 @@
 /**
  * Scheduler Climate Slots Card
- * Last build: 2026-12-29T10:48:38.419Z
- * Version: 1.1.5
+ * Last build: 2026-12-29T12:34:51.392Z
+ * Version: 1.2.0
  */
 
 const SCHEDULER_SWITCH_ENTITY = 'switch.homie_scheduler_enabled';

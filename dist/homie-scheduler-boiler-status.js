@@ -1,7 +1,7 @@
 /**
  * Scheduler Boiler Status Card
- * Last build: 2026-12-29T10:48:38.299Z
- * Version: 1.1.5
+ * Last build: 2026-12-29T12:34:51.261Z
+ * Version: 1.2.0
  */
 
 // Shared Components (auto-included from shared/)
