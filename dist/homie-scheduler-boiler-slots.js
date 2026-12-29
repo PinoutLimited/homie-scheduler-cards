@@ -1,6 +1,6 @@
 /**
  * Scheduler Boiler Slots Card
- * Last build: 2026-12-29T12:34:51.143Z
+ * Last build: 2026-12-29T15:14:50.103Z
  * Version: 1.2.0
  */
 
@@ -96,8 +96,8 @@ if (typeof window !== 'undefined') {
  * Used by both boiler and climate schedule cards.
  */
 
-// Prevent duplicate class declaration when multiple cards are loaded
-if (typeof window.ScheduleHelper === 'undefined') {
+// Always replace: an older copy from a cached card file may lack methods this version needs
+{
   window.ScheduleHelper = class ScheduleHelper {
   /**
    * Escape string for safe use in HTML (prevents XSS when interpolating into innerHTML).
@@ -832,8 +832,8 @@ window.DurationSelector = DurationSelectorMins;
  * Used by both boiler and climate schedule cards.
  */
 
-// Prevent duplicate class declaration when multiple cards are loaded
-if (typeof window.WeekdaySelector === 'undefined') {
+// Always replace: an older copy from a cached card file may lack methods this version needs
+{
   window.WeekdaySelector = class WeekdaySelector {
   /**
    * Get selected weekdays based on current mode

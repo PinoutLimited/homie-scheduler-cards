@@ -54,6 +54,18 @@ for (const [type, entity] of Object.entries(CARDS)) {
   });
 }
 
+test('an older card file loaded first does not break the slots cards', async () => {
+  ha.close();
+  ha = new FakeHA({
+    entities: { 'switch.boiler': {}, 'climate.ac': { state: 'off', hvac_modes: ['off', 'cool'], fan_modes: ['auto'] } },
+    before: 'window.ScheduleHelper = class {}; window.WeekdaySelector = class {};',
+  });
+  for (const type of ['homie-scheduler-boiler-slots', 'homie-scheduler-climate-slots']) {
+    const card = await ha.show(type, { entity: CARDS[type] });
+    assert.ok(card.shadowRoot.querySelector('.header-title'), type);
+  }
+});
+
 for (const type of ['homie-scheduler-boiler-slots', 'homie-scheduler-climate-slots']) {
   describe(`${type}: names written by other people`, () => {
     const EVIL = '<img src=x onerror=alert(1)>"\'';

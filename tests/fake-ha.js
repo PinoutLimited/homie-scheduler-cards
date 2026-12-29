@@ -15,7 +15,7 @@ const UPDATE_ITEM_KEYS = new Set([
 ]);
 
 class FakeHA {
-  constructor({ now = '2026-12-28T10:00:00', items = [], entities = {}, bridge = {} } = {}) {
+  constructor({ now = '2026-12-28T10:00:00', items = [], entities = {}, bridge = {}, before = '' } = {}) {
     mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: new Date(now) });
     const dom = new JSDOM('<!doctype html><body></body>', {
       url: 'http://localhost:8123/',
@@ -29,6 +29,7 @@ class FakeHA {
     this.window.requestAnimationFrame = (cb) => globalThis.setTimeout(cb, 16);
     this.warnings = [];
     this.window.console = { info() {}, log() {}, error() {}, warn: (...a) => this.warnings.push(a) };
+    this.window.eval(before); // what an earlier script on the page left behind
     this.window.eval(fs.readFileSync(BUNDLE, 'utf8').replace(/\nexport \{\};\s*$/, '\n'));
 
     this.cards = [];

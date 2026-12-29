@@ -5,8 +5,8 @@
  * Used by both boiler and climate schedule cards.
  */
 
-// Prevent duplicate class declaration when multiple cards are loaded
-if (typeof window.ScheduleHelper === 'undefined') {
+// Always replace: an older copy from a cached card file may lack methods this version needs
+{
   window.ScheduleHelper = class ScheduleHelper {
   /**
    * Escape string for safe use in HTML (prevents XSS when interpolating into innerHTML).

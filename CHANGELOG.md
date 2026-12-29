@@ -9,13 +9,14 @@
 ### Boiler button and boiler status
 
 - **Fixed:** the cards no longer switch the device off from the browser. A forgotten browser timer could end a later run that was started by hand. The integration switches the device off, as it already did, also when no dashboard is open.
-- **Button:** if the integration does not accept the end of the run, the device is switched off again instead of being left on without an end.
+- **Button:** the end of the run is registered before the device is switched on, so a lost connection or a refusal cannot leave it on without an end.
 - **Button:** shows the time it will really run when max run time is shorter than the configured duration.
 - **Status:** no longer shows old data after returning to the dashboard.
 - Work for `input_boolean`, `light` and `fan`, not only for `switch`.
 
 ### Slots cards
 
+- An older card file left in the browser cache no longer breaks the slots cards.
 - **Errors are shown** in the form or in the slot when Home Assistant refuses a change. Previously a new slot stayed on screen although it was never saved, and other changes were silently lost.
 - **Time:** adding a slot at 2 minutes before the hour or later no longer gives an invalid time. A time that is not a multiple of 5 minutes (e.g. 08:58) is shown as it is.
 - **The add form** stays open with everything typed in when something changes elsewhere.

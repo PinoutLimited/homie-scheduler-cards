@@ -48,12 +48,28 @@ test('a reopened dashboard does not switch off either', async () => {
   assert.deepEqual(ha.called('switch.turn_off'), []);
 });
 
-test('without a registered end the device is not left running', async () => {
+test('without a registered end the device is not switched on', async () => {
   ha.failing.add('homie_scheduler.set_active_button');
   const card = await ha.show(TYPE, { entity: 'switch.boiler', duration: 30 });
   press(card);
   await ha.wait(2000);
-  assert.equal(ha.states['switch.boiler'].state, 'off');
+  assert.deepEqual(ha.called('switch.turn_on'), []);
+});
+
+test('the end is registered before the device is switched on', async () => {
+  const card = await ha.show(TYPE, { entity: 'switch.boiler', duration: 30 });
+  press(card);
+  await ha.wait(1000);
+  const names = ha.calls.map((c) => c.name).filter((n) => /set_active_button|turn_on/.test(n));
+  assert.deepEqual(names, ['homie_scheduler.set_active_button', 'switch.turn_on']);
+});
+
+test('a refused switch-on clears the button again', async () => {
+  ha.failing.add('switch.turn_on');
+  const card = await ha.show(TYPE, { entity: 'switch.boiler', duration: 30 });
+  press(card);
+  await ha.wait(1000);
+  assert.equal(ha.called('homie_scheduler.clear_active_button').length, 1);
 });
 
 test('a second press switches off', async () => {

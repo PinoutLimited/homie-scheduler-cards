@@ -5,8 +5,8 @@
  * Used by both boiler and climate schedule cards.
  */
 
-// Prevent duplicate class declaration when multiple cards are loaded
-if (typeof window.WeekdaySelector === 'undefined') {
+// Always replace: an older copy from a cached card file may lack methods this version needs
+{
   window.WeekdaySelector = class WeekdaySelector {
   /**
    * Get selected weekdays based on current mode

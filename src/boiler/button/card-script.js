@@ -11,9 +11,9 @@
  *
  * --- ALGORITHM (button card) ---
  * 1. Data: one entity, duration (minutes), mode (normal | recirculation). No link to status or slots cards.
- * 2. Click: turn_on entity, call set_active_button(entity, button_id, timer_end, duration). The integration
+ * 2. Click: call set_active_button(entity, button_id, timer_end, duration), then turn_on entity. The integration
  *    switches the entity off; the card keeps no timer of its own (it would outlive a run ended by hand).
- *    If the end cannot be registered, the entity is switched off again.
+ *    If the end cannot be registered, the entity is not switched on.
  * 3. External turn-on (physical switch): integration applies entity_max_runtime; we show "Will be off in X" from bridge.
  * 4. When entity turns off: we clear active_buttons in integration (so bridge is in sync).
  * 5. Display: if active_buttons[entity].button_id === this._buttonId we show countdown from
@@ -525,17 +525,15 @@ class HomieBoilerScheduleButtonCard extends HTMLElement {
         await new Promise(resolve => setTimeout(resolve, 500));
       }
 
-      // Turn on
-      await this._switchEntity(true);
-      setTimeout(() => this._refreshEntityState(), 100);
-
+      // Register the end first: if the connection drops in between, the device stays off instead of on
+      await this._activateButton(this._getCappedDuration());
       try {
-        await this._activateButton(this._getCappedDuration());
+        await this._switchEntity(true);
       } catch (err) {
-        // Without a registered end nothing would switch the device off
-        await this._switchEntity(false);
+        this._clearActive();
         throw err;
       }
+      setTimeout(() => this._refreshEntityState(), 100);
 
       setTimeout(() => this.render().catch(() => {}), 150);
     } catch (err) {

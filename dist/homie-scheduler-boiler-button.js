@@ -1,6 +1,6 @@
 /**
  * Scheduler Boiler Button Card
- * Last build: 2026-12-29T12:34:51.028Z
+ * Last build: 2026-12-29T15:14:50.032Z
  * Version: 1.2.0
  */
 
@@ -97,8 +97,8 @@ if (typeof window !== 'undefined') {
  * Used by both boiler and climate schedule cards.
  */
 
-// Prevent duplicate class declaration when multiple cards are loaded
-if (typeof window.ScheduleHelper === 'undefined') {
+// Always replace: an older copy from a cached card file may lack methods this version needs
+{
   window.ScheduleHelper = class ScheduleHelper {
   /**
    * Escape string for safe use in HTML (prevents XSS when interpolating into innerHTML).
@@ -833,8 +833,8 @@ window.DurationSelector = DurationSelectorMins;
  * Used by both boiler and climate schedule cards.
  */
 
-// Prevent duplicate class declaration when multiple cards are loaded
-if (typeof window.WeekdaySelector === 'undefined') {
+// Always replace: an older copy from a cached card file may lack methods this version needs
+{
   window.WeekdaySelector = class WeekdaySelector {
   /**
    * Get selected weekdays based on current mode
@@ -1492,17 +1492,15 @@ class HomieBoilerScheduleButtonCard extends HTMLElement {
         await new Promise(resolve => setTimeout(resolve, 500));
       }
 
-      // Turn on
-      await this._switchEntity(true);
-      setTimeout(() => this._refreshEntityState(), 100);
-
+      // Register the end first: if the connection drops in between, the device stays off instead of on
+      await this._activateButton(this._getCappedDuration());
       try {
-        await this._activateButton(this._getCappedDuration());
+        await this._switchEntity(true);
       } catch (err) {
-        // Without a registered end nothing would switch the device off
-        await this._switchEntity(false);
+        this._clearActive();
         throw err;
       }
+      setTimeout(() => this._refreshEntityState(), 100);
 
       setTimeout(() => this.render().catch(() => {}), 150);
     } catch (err) {
